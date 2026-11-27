@@ -1,0 +1,40 @@
+# Target findings for the chest X-ray model (Lunit INSIGHT CXR-inspired subset).
+# Phase 1 starts with findings that have strong public labels (CheXpert / NIH / VinDr).
+# `chexpert_label` maps to CheXpert column names; `xrv_pathology` maps to the
+# torchxrayvision pretrained-model output names used in the starter notebook.
+
+targets:
+  - name: Cardiomegaly
+    chexpert_label: Cardiomegaly
+    xrv_pathology: Cardiomegaly
+  - name: Pleural Effusion
+    chexpert_label: Pleural Effusion
+    xrv_pathology: Effusion
+  - name: Atelectasis
+    chexpert_label: Atelectasis
+    xrv_pathology: Atelectasis
+  - name: Consolidation
+    chexpert_label: Consolidation
+    xrv_pathology: Consolidation
+  - name: Pneumothorax
+    chexpert_label: Pneumothorax
+    xrv_pathology: Pneumothorax
+  - name: Edema
+    chexpert_label: Edema
+    xrv_pathology: Edema
+  - name: Nodule/Mass
+    chexpert_label: Lung Lesion
+    xrv_pathology: Nodule   # also "Mass" in some xrv weight sets
+
+# CheXpert uncertainty-label policy for the "-1" (uncertain) entries.
+# Options: ignore | positive | negative  (per finding; see Phase 3 notes in README)
+uncertainty_policy:
+  default: ignore
+  Atelectasis: positive     # U-Ones tends to help Atelectasis
+  Edema: positive
+  Cardiomegaly: negative    # U-Zeros tends to help Cardiomegaly
+
+evaluation:
+  primary_metric: auroc
+  report_also: [sensitivity_at_95_specificity, f1]
+  external_validation: true   # train on CheXpert, test on NIH ChestX-ray14

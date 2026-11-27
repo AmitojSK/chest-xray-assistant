@@ -1,0 +1,24 @@
+# App serving layer (Phase 5)
+torch>=2.0
+torchvision>=0.15
+torchxrayvision>=1.2.0
+scikit-image>=0.21
+numpy>=1.24
+matplotlib>=3.7
+gradio>=4.0
+
+# FastAPI server
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+
+# Loads a local .env file (e.g. ANTHROPIC_API_KEY, XRAY_* settings)
+python-dotenv>=1.0
+
+# Optional: local LLM for reports (XRAY_LLM=1) and the 'local' chat backend. Not needed for
+# the template report or the Claude chat backend.
+transformers>=4.40
+accelerate>=0.29
+
+# Optional: Claude API chat backend (XRAY_CHAT=claude + ANTHROPIC_API_KEY).
+anthropic>=0.40
