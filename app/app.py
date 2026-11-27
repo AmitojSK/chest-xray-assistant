@@ -187,25 +187,33 @@ def build_demo():
                     else [[None, r["report"]]])
             return r["overlay"], label_scores, seed, r["context"], write_detailed_report(r)
 
-        def respond(message, history, context):
+        def add_user(message, history):
+            # Step 1: immediately show the user's message and clear the input.
             if not message or not message.strip():
-                return "", history
+                return message, history
             history = history or []
+            if msg_format:
+                return "", history + [{"role": "user", "content": message}]
+            return "", history + [[message, None]]
+
+        def bot_reply(history, context):
+            # Step 2: generate the answer (the chat shows a thinking indicator meanwhile).
+            history = history or []
+            if not history:
+                return history
             context = context or "No analysis has been run yet."
             if msg_format:
-                conv = history + [{"role": "user", "content": message}]
-                reply = chat.answer(conv, context)
-                return "", conv + [{"role": "assistant", "content": reply}]
-            # tuple format: history is a list of [user, assistant] pairs (seed user may be None)
+                reply = chat.answer(history, context)
+                return history + [{"role": "assistant", "content": reply}]
+            # tuple format: last turn is [user_msg, None]
             conv = []
             for turn in history:
                 if turn[0]:
                     conv.append({"role": "user", "content": turn[0]})
                 if turn[1]:
                     conv.append({"role": "assistant", "content": turn[1]})
-            conv.append({"role": "user", "content": message})
-            reply = chat.answer(conv, context)
-            return "", history + [[message, reply]]
+            history[-1][1] = chat.answer(conv, context)
+            return history
 
         def _enable_chat():
             return (gr.update(visible=True, interactive=True),
@@ -217,7 +225,8 @@ def build_demo():
         btn.click(ui_analyze, [inp, thr],
                   [out_img, out_scores, chatbot, ctx, download]).then(
             _enable_chat, None, [question, download])
-        question.submit(respond, [question, chatbot, ctx], [question, chatbot])
+        question.submit(add_user, [question, chatbot], [question, chatbot]).then(
+            bot_reply, [chatbot, ctx], [chatbot])
     return demo
 
 
