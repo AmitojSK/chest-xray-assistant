@@ -1,17 +1,9 @@
 ---
 title: Chest X-ray Assistant
-emoji: 🫁
-colorFrom: indigo
-colorTo: blue
 sdk: gradio
 sdk_version: 6.32.0
 app_file: main.py
-pinned: false
-license: other
 ---
-
-<!-- The YAML block above configures the Hugging Face Space. GitHub renders it as a metadata
-     table; Hugging Face uses it to build the Space. -->
 
 # Chest X-ray Assistant
 
@@ -24,6 +16,9 @@ served as a Gradio + FastAPI app.**
 
 Inspired by the *concept* of [Lunit INSIGHT CXR](https://www.lunit.io/en/ai-radiology-software/insight-cxr)
 (per-finding scores + localization), and extended with a grounded report + chat layer.
+
+**▶ Live demo:** https://huggingface.co/spaces/Amigdagale/chest-xray-assistant — hosted on
+Hugging Face Spaces (free ZeroGPU).
 
 ---
 
@@ -102,9 +97,9 @@ hallucinating findings.
 
 ## Demo
 
-> Add screenshots to `docs/` and reference them here, e.g.:
->
-> `![App — analysis + chat](docs/app.png)`
+**▶ Try it live:** https://huggingface.co/spaces/Amigdagale/chest-xray-assistant
+
+> Add screenshots to `docs/` and reference them here, e.g. `![App](docs/app.png)`.
 
 ---
 
@@ -128,7 +123,8 @@ hallucinating findings.
 │   ├── server.py     # FastAPI: mounts the UI + a JSON /predict endpoint
 │   └── requirements.txt
 ├── configs/findings.yaml   # target findings, CheXpert label map, uncertainty policy
-├── requirements.txt
+├── main.py                 # Hugging Face Spaces entry point (launches app/app.py)
+├── requirements.txt        # app + Space (ZeroGPU) runtime deps
 └── README.md
 ```
 
@@ -164,6 +160,20 @@ says so at startup.
 2. Attach the **CheXpert-v1.0-small** dataset; set Accelerator = **GPU T4**, Internet = **On**.
 3. **Save Version → Save & Run All (Commit)** (multi-hour run). The output contains the `.pt`.
 4. `notebooks/01` and `02` are self-contained demos you can run the same way.
+
+### Option C — Deploy to Hugging Face Spaces (free ZeroGPU)
+
+The repo is Space-ready: `main.py` entry point, `requirements.txt` with CUDA torch + `spaces`,
+and an `@spaces.GPU`-decorated inference path.
+
+1. Create a **Gradio** Space with **ZeroGPU** hardware (Blank template).
+2. Push this repo to the Space's git remote (or upload the files via the Files tab).
+3. Upload the checkpoint to `checkpoints/chexpert_densenet121_7find.pt` via the **Files** tab
+   (stored with Git LFS automatically).
+4. (Optional) Enable the live chat: add `ANTHROPIC_API_KEY` (secret) and `XRAY_CHAT=claude`
+   (variable) in **Settings → Variables and secrets**.
+
+Live example: https://huggingface.co/spaces/Amigdagale/chest-xray-assistant
 
 ---
 
@@ -215,7 +225,8 @@ best with the Claude API; the local LLM backend is available but slow on CPU.
 ## Tech stack
 
 PyTorch · torchxrayvision · scikit-image / scikit-learn · Grad-CAM · Gradio · FastAPI ·
-Anthropic Claude API (optional) · Qwen2.5 (optional local LLM) · Kaggle (training)
+Anthropic Claude API (optional) · Qwen2.5 (optional local LLM) · Kaggle (training) ·
+Hugging Face Spaces + ZeroGPU (hosting)
 
 ## Acknowledgements
 
