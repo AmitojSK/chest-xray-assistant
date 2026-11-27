@@ -1,3 +1,18 @@
+---
+title: Chest X-ray Assistant
+emoji: 🫁
+colorFrom: indigo
+colorTo: blue
+sdk: gradio
+sdk_version: 6.32.0
+app_file: main.py
+pinned: false
+license: other
+---
+
+<!-- The YAML block above configures the Hugging Face Space. GitHub renders it as a metadata
+     table; Hugging Face uses it to build the Space. -->
+
 # Chest X-ray Assistant
 
 **An end-to-end chest X-ray analysis demo: a fine-tuned multi-finding classifier, Grad-CAM

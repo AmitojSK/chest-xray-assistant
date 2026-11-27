@@ -28,6 +28,15 @@ try:
 except Exception:
     pass
 
+# ZeroGPU (Hugging Face Spaces): import `spaces` BEFORE torch so GPU work can be deferred to
+# @GPU-decorated functions. Falls back to a no-op decorator off Spaces (e.g. locally).
+try:
+    import spaces
+    GPU = spaces.GPU
+except Exception:
+    def GPU(fn=None, **kwargs):
+        return fn if callable(fn) else (lambda f: f)
+
 import numpy as np
 import torch
 import gradio as gr
@@ -66,8 +75,10 @@ def _overlay(gray: np.ndarray, cam: np.ndarray, alpha: float = 0.45) -> np.ndarr
     return ((1 - alpha) * rgb + alpha * heat * mask).clip(0, 1)
 
 
+@GPU
 def run_analysis(image, threshold):
     """Core analysis (used by both the UI and the /predict API)."""
+    analyzer.to("cuda" if torch.cuda.is_available() else "cpu")   # ZeroGPU: GPU is live here
     gray = analyzer.preprocess(image)[0]                      # [size, size]
     x = torch.from_numpy(gray[None, None]).float().to(analyzer.device)
     scores = analyzer.scores(x)

@@ -36,6 +36,12 @@ class XrayAnalyzer:
         else:
             self.labels = [p for p in self.model.pathologies if p]
 
+    def to(self, device) -> "XrayAnalyzer":
+        """Move the model to a device (used to grab the GPU inside a ZeroGPU call)."""
+        self.device = torch.device(device)
+        self.model.to(self.device)
+        return self
+
     def preprocess(self, img: np.ndarray) -> np.ndarray:
         """uint8 image (HxW or HxWxC) -> [1, size, size] in xrv scale."""
         img = np.asarray(img)
