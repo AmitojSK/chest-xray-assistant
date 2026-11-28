@@ -161,7 +161,8 @@ def build_demo():
             with gr.Column():
                 upload = gr.File(label="Upload chest X-ray (PNG, JPG, or DICOM .dcm)",
                                  file_types=["image", ".dcm", ".dicom"], type="filepath")
-                preview = gr.Image(label="Uploaded X-ray", interactive=False, height=240)
+                preview = gr.Image(label="Uploaded X-ray", interactive=False, height=240,
+                                   visible=False)
                 thr = gr.Slider(0.1, 0.9, value=0.5, step=0.05, label="Detection threshold")
                 btn = gr.Button("Analyze", variant="primary", interactive=False)
             with gr.Column():
@@ -241,7 +242,8 @@ def build_demo():
         # One uploader for PNG/JPG/DICOM: load it, show a preview, and enable Analyze.
         def _on_upload(path):
             arr = _load_any(path)
-            return arr, gr.update(interactive=arr is not None)
+            return (gr.update(value=arr, visible=arr is not None),   # show preview only when loaded
+                    gr.update(interactive=arr is not None))
         upload.change(_on_upload, upload, [preview, btn])
 
         btn.click(ui_analyze, [upload, thr],
