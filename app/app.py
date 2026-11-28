@@ -75,6 +75,22 @@ def _overlay(gray: np.ndarray, cam: np.ndarray, alpha: float = 0.45) -> np.ndarr
     return ((1 - alpha) * rgb + alpha * heat * mask).clip(0, 1)
 
 
+def _load_any(path):
+    """Load a PNG/JPG/DICOM upload into an 8-bit grayscale array (or None)."""
+    if not path:
+        return None
+    if str(path).lower().endswith((".dcm", ".dicom")):
+        return dicom_to_gray(path)
+    import skimage.io
+    img = skimage.io.imread(path)
+    if img.ndim == 3:
+        img = img[..., :3].mean(axis=2)
+    if img.dtype != np.uint8:
+        lo, hi = float(img.min()), float(img.max())
+        img = ((img - lo) / (hi - lo + 1e-8) * 255.0).astype(np.uint8)
+    return img
+
+
 @GPU
 def run_analysis(image, threshold):
     """Core analysis (used by both the UI and the /predict API)."""
@@ -143,9 +159,9 @@ def build_demo():
             "**Educational use only - not a medical device, not a diagnosis.**")
         with gr.Row():
             with gr.Column():
-                inp = gr.Image(type="numpy", image_mode="L", label="Chest X-ray (PNG/JPG)")
-                dcm = gr.File(label="…or upload a DICOM (.dcm)",
-                              file_types=[".dcm", ".dicom"], type="filepath")
+                upload = gr.File(label="Upload chest X-ray (PNG, JPG, or DICOM .dcm)",
+                                 file_types=["image", ".dcm", ".dicom"], type="filepath")
+                preview = gr.Image(label="Uploaded X-ray", interactive=False, height=240)
                 thr = gr.Slider(0.1, 0.9, value=0.5, step=0.05, label="Detection threshold")
                 btn = gr.Button("Analyze", variant="primary", interactive=False)
             with gr.Column():
@@ -179,12 +195,11 @@ def build_demo():
             download = gr.DownloadButton("Download detailed report",
                                          interactive=False, visible=False)
 
-        def ui_analyze(image, dcm_file, threshold):
-            if dcm_file:                          # DICOM takes precedence when provided
-                image = dicom_to_gray(dcm_file)
-            if image is None:
+        def ui_analyze(upload_path, threshold):
+            arr = _load_any(upload_path)
+            if arr is None:
                 return None, {}, [], "", None
-            r = run_analysis(image, threshold)
+            r = run_analysis(arr, threshold)
             label_scores = {k: round(v, 3)
                             for k, v in sorted(r["scores"].items(), key=lambda kv: -kv[1])}
             seed = ([{"role": "assistant", "content": r["report"]}] if msg_format
@@ -223,13 +238,13 @@ def build_demo():
             return (gr.update(visible=True, interactive=True),
                     gr.update(visible=True, interactive=True))
 
-        # Analyze is enabled only when an image or DICOM is present.
-        def _toggle_analyze(image, dcm_file):
-            return gr.update(interactive=(image is not None) or bool(dcm_file))
-        inp.change(_toggle_analyze, [inp, dcm], btn)
-        dcm.change(_toggle_analyze, [inp, dcm], btn)
+        # One uploader for PNG/JPG/DICOM: load it, show a preview, and enable Analyze.
+        def _on_upload(path):
+            arr = _load_any(path)
+            return arr, gr.update(interactive=arr is not None)
+        upload.change(_on_upload, upload, [preview, btn])
 
-        btn.click(ui_analyze, [inp, dcm, thr],
+        btn.click(ui_analyze, [upload, thr],
                   [out_img, out_scores, chatbot, ctx, download]).then(
             _enable_chat, None, [question, download])
         question.submit(add_user, [question, chatbot], [question, chatbot]).then(
