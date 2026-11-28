@@ -42,7 +42,7 @@ import torch
 import gradio as gr
 import matplotlib.cm as cm
 
-from app.inference import XrayAnalyzer
+from app.inference import XrayAnalyzer, dicom_to_gray
 from app import chat
 from src.report import structure_findings, heatmap_location, template_report
 
@@ -143,7 +143,9 @@ def build_demo():
             "**Educational use only - not a medical device, not a diagnosis.**")
         with gr.Row():
             with gr.Column():
-                inp = gr.Image(type="numpy", image_mode="L", label="Chest X-ray")
+                inp = gr.Image(type="numpy", image_mode="L", label="Chest X-ray (PNG/JPG)")
+                dcm = gr.File(label="…or upload a DICOM (.dcm)",
+                              file_types=[".dcm", ".dicom"], type="filepath")
                 thr = gr.Slider(0.1, 0.9, value=0.5, step=0.05, label="Detection threshold")
                 btn = gr.Button("Analyze", variant="primary", interactive=False)
             with gr.Column():
@@ -177,7 +179,9 @@ def build_demo():
             download = gr.DownloadButton("Download detailed report",
                                          interactive=False, visible=False)
 
-        def ui_analyze(image, threshold):
+        def ui_analyze(image, dcm_file, threshold):
+            if dcm_file:                          # DICOM takes precedence when provided
+                image = dicom_to_gray(dcm_file)
             if image is None:
                 return None, {}, [], "", None
             r = run_analysis(image, threshold)
@@ -219,10 +223,13 @@ def build_demo():
             return (gr.update(visible=True, interactive=True),
                     gr.update(visible=True, interactive=True))
 
-        # Analyze is enabled only when an image is present.
-        inp.change(lambda image: gr.update(interactive=image is not None), inp, btn)
+        # Analyze is enabled only when an image or DICOM is present.
+        def _toggle_analyze(image, dcm_file):
+            return gr.update(interactive=(image is not None) or bool(dcm_file))
+        inp.change(_toggle_analyze, [inp, dcm], btn)
+        dcm.change(_toggle_analyze, [inp, dcm], btn)
 
-        btn.click(ui_analyze, [inp, thr],
+        btn.click(ui_analyze, [inp, dcm, thr],
                   [out_img, out_scores, chatbot, ctx, download]).then(
             _enable_chat, None, [question, download])
         question.submit(add_user, [question, chatbot], [question, chatbot]).then(

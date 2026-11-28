@@ -16,6 +16,25 @@ import torchxrayvision as xrv
 from skimage.transform import resize as sk_resize
 
 
+def dicom_to_gray(path: str) -> np.ndarray:
+    """Read a DICOM (.dcm) chest X-ray into an 8-bit grayscale array.
+
+    Applies rescale slope/intercept, inverts MONOCHROME1 (so bone is bright), and
+    min-max normalizes to 0-255 so it feeds the same preprocessing as a PNG/JPG.
+    """
+    import pydicom
+    ds = pydicom.dcmread(path)
+    arr = ds.pixel_array.astype("float32")
+    slope = float(getattr(ds, "RescaleSlope", 1) or 1)
+    intercept = float(getattr(ds, "RescaleIntercept", 0) or 0)
+    arr = arr * slope + intercept
+    if str(getattr(ds, "PhotometricInterpretation", "")).upper() == "MONOCHROME1":
+        arr = arr.max() - arr                     # invert so dense tissue is bright
+    lo, hi = float(arr.min()), float(arr.max())
+    arr = (arr - lo) / (hi - lo + 1e-8) * 255.0
+    return arr.astype("uint8")
+
+
 class XrayAnalyzer:
     def __init__(self, ckpt_path: str | None = None,
                  weights: str = "densenet121-res224-all",

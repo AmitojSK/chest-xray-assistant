@@ -4,6 +4,7 @@ torch
 torchvision
 torchxrayvision>=1.2.0
 scikit-image>=0.21
+pydicom>=2.4
 numpy>=1.24
 matplotlib>=3.7
 gradio>=6.0

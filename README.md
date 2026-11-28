@@ -24,14 +24,15 @@ Hugging Face Spaces (free ZeroGPU).
 
 ## What it does
 
-Upload a frontal chest X-ray and get:
+Upload a frontal chest X-ray (**PNG/JPG or DICOM `.dcm`**) and get:
 
 1. **Per-finding probabilities** for 7 findings from a fine-tuned DenseNet-121.
 2. **Grad-CAM heatmap** localizing the model's attention (weakly-supervised, no box labels).
 3. **A drafted radiology report** (TECHNIQUE / FINDINGS / IMPRESSION) with calibrated,
    confidence-tiered language and pertinent negatives.
-4. **An educational chat assistant** that answers questions about the result and chest
-   conditions — grounded in the analysis, restricted to general education.
+4. **An educational tool-using agent** that answers questions about the result and chest
+   conditions — it calls a **medical-knowledge tool** and the **X-ray analysis** as tools (Claude
+   tool-calling), grounded and restricted to general education.
 5. **A downloadable detailed report** (probabilities, tiers, locations, drafted text).
 
 **Findings:** Cardiomegaly · Pleural Effusion · Atelectasis · Consolidation · Pneumothorax · Edema · Lung Lesion
