@@ -17,7 +17,7 @@ served as a Gradio + FastAPI app.**
 Inspired by the *concept* of [Lunit INSIGHT CXR](https://www.lunit.io/en/ai-radiology-software/insight-cxr)
 (per-finding scores + localization), and extended with a grounded report + chat layer.
 
-**▶ Live demo:** https://huggingface.co/spaces/Amigdagale/chest-xray-assistant — hosted on
+**▶ Live demo:** https://huggingface.co/spaces/AmitojSK/chest-xray-assistant — hosted on
 Hugging Face Spaces (free ZeroGPU).
 
 ---
@@ -98,7 +98,7 @@ hallucinating findings.
 
 ## Demo
 
-**▶ Try it live:** https://huggingface.co/spaces/Amigdagale/chest-xray-assistant
+**▶ Try it live:** https://huggingface.co/spaces/AmitojSK/chest-xray-assistant
 
 > Add screenshots to `docs/` and reference them here, e.g. `![App](docs/app.png)`.
 
@@ -174,7 +174,7 @@ and an `@spaces.GPU`-decorated inference path.
 4. (Optional) Enable the live chat: add `ANTHROPIC_API_KEY` (secret) and `XRAY_CHAT=claude`
    (variable) in **Settings → Variables and secrets**.
 
-Live example: https://huggingface.co/spaces/Amigdagale/chest-xray-assistant
+Live example: https://huggingface.co/spaces/AmitojSK/chest-xray-assistant
 
 ---
 
