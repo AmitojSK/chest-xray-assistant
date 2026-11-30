@@ -84,7 +84,7 @@ X-ray ───▶│ DenseNet-121 (fine-tuned)  │──▶ per-finding probab
                         │
                         ▼
           ┌───────────────────────────┐
-          │  Grounded chat assistant    │──▶ educational Q&A about the result
+          │  Tool-using chat agent      │──▶ educational Q&A (knowledge + analysis tools)
           │  (Claude API  or  local LLM)│
           └───────────────────────────┘
 ```
@@ -118,9 +118,10 @@ hallucinating findings.
 │   ├── gradcam.py    # Grad-CAM implementation
 │   └── report.py     # findings → report (LLM + deterministic template) with confidence tiers
 ├── app/
-│   ├── inference.py  # model load, scoring, Grad-CAM
+│   ├── inference.py  # model load, scoring, Grad-CAM, DICOM decode
 │   ├── app.py        # Gradio UI (analysis + chat)
-│   ├── chat.py       # grounded educational chat (Claude API / local LLM)
+│   ├── chat.py       # tool-using educational agent (Claude API / local LLM)
+│   ├── knowledge.py  # curated medical knowledge base (the agent's search tool)
 │   ├── server.py     # FastAPI: mounts the UI + a JSON /predict endpoint
 │   └── requirements.txt
 ├── configs/findings.yaml   # target findings, CheXpert label map, uncertainty policy
