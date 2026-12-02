@@ -206,8 +206,9 @@ best with the Claude API; the local LLM backend is available but slow on CPU.
 | **Model** | `torchxrayvision` DenseNet-121 backbone + a fresh 7-finding head; fine-tuned with BCE + `pos_weight`, mixed precision, cosine LR; warm-started 224px → 320px (progressive resizing) |
 | **Localization** | Grad-CAM over the last conv features; centroid → patient-side anatomical zone (image-left = patient-right) |
 | **Report** | Structured findings → confidence tiers → report via a grounded prompt (LLM) or a deterministic template; a guardrail check flags any finding asserted-but-not-detected and any invented view |
-| **Chat** | Educational assistant grounded in the current analysis; strict system prompt (no diagnosis / no personalized advice); Claude API or local LLM |
-| **Serving** | Gradio UI + FastAPI; chat reveals only after an analysis; downloadable detailed report |
+| **Chat** | Educational **tool-using agent** (Claude tool-calling): a `search_medical_knowledge` tool over a curated knowledge base + a `get_analysis_findings` tool, so the model *decides* when to look things up; grounded, strict system prompt (no diagnosis); Claude API or local LLM |
+| **Input** | Single uploader accepts **PNG/JPG or DICOM `.dcm`**; `pydicom` decodes DICOM (rescale slope/intercept, MONOCHROME1 invert, 8-bit) into the *same* preprocessing chain as a web image |
+| **Serving** | Gradio UI + FastAPI; live preview on upload; chat reveals only after an analysis; downloadable detailed report |
 
 ---
 
@@ -226,9 +227,9 @@ best with the Claude API; the local LLM backend is available but slow on CPU.
 
 ## Tech stack
 
-PyTorch · torchxrayvision · scikit-image / scikit-learn · Grad-CAM · Gradio · FastAPI ·
-Anthropic Claude API (optional) · Qwen2.5 (optional local LLM) · Kaggle (training) ·
-Hugging Face Spaces + ZeroGPU (hosting)
+PyTorch · torchxrayvision · scikit-image / scikit-learn · **pydicom** (DICOM) · Grad-CAM ·
+Gradio · FastAPI · Anthropic Claude API (tool-using agent, optional) · Qwen2.5 (optional local
+LLM) · Kaggle (training) · Hugging Face Spaces + ZeroGPU (hosting)
 
 ## Acknowledgements
 
