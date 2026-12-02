@@ -30,6 +30,20 @@ SYSTEM = (
 )
 
 CLAUDE_MODEL = os.environ.get("XRAY_CLAUDE_MODEL", "claude-opus-5-5")
+# Local ('local' backend) chat LLM — lazy-loaded Qwen; only used when XRAY_CHAT=local.
+LOCAL_LLM_ID = os.environ.get("XRAY_LOCAL_LLM_ID", "Qwen/Qwen2.5-3B-Instruct")
+_tok = _llm = None
+
+
+def _ensure_local_llm():
+    """Lazy-load the local chat LLM (Qwen) for the 'local' backend."""
+    global _tok, _llm
+    if _llm is None:
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        _tok = AutoTokenizer.from_pretrained(LOCAL_LLM_ID)
+        _llm = AutoModelForCausalLM.from_pretrained(LOCAL_LLM_ID, torch_dtype="auto",
+                                                    device_map="auto")
+    return _tok, _llm
 
 # Tools the agent may call.
 TOOLS = [
@@ -130,8 +144,7 @@ def _claude_agent(history: list[dict], context: str) -> str:
 
 def _local_answer(history: list[dict], context: str) -> str:
     import torch
-    from app.app import _ensure_llm
-    tok, llm = _ensure_llm()
+    tok, llm = _ensure_local_llm()
     messages = [{"role": "system",
                  "content": SYSTEM + "\n\nCURRENT ANALYSIS:\n" + context}] + history
     text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)

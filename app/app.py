@@ -2,13 +2,13 @@
 
 Run locally:        python -m app.app
 Run on Kaggle:      set XRAY_SHARE=1 for a public link; set XRAY_CKPT to the .pt path.
-Use the LLM report: set XRAY_LLM=1 (needs transformers + a GPU for speed);
-                    otherwise a deterministic template report is used (no LLM).
+
+The report is a deterministic, grounded TEMPLATE: it can only state findings the classifier
+detected, so it cannot hallucinate. Any LLM-generated discussion happens in the chat assistant
+on top of that report (see app/chat.py).
 
 Env vars:
   XRAY_CKPT   path to the fine-tuned checkpoint (default checkpoints/..._7find.pt)
-  XRAY_LLM    '1' to generate the report with an LLM, else template (default '0')
-  XRAY_LLM_ID HuggingFace model id (default Qwen/Qwen2.5-3B-Instruct)
   XRAY_SHARE  '1' to create a public Gradio share link (for Kaggle)
 """
 from __future__ import annotations
@@ -47,24 +47,10 @@ from app import chat
 from src.report import structure_findings, heatmap_location, template_report
 
 CKPT = os.environ.get("XRAY_CKPT", "checkpoints/chexpert_densenet121_7find.pt")
-USE_LLM = os.environ.get("XRAY_LLM", "0") == "1"
-LLM_ID = os.environ.get("XRAY_LLM_ID", "Qwen/Qwen2.5-3B-Instruct")
 
 analyzer = XrayAnalyzer(ckpt_path=CKPT if os.path.exists(CKPT) else None)
 print(f"[app] model: {'fine-tuned ' + CKPT if analyzer.fine_tuned else 'generic pretrained'}"
-      f" | img_size {analyzer.img_size} | report: {'LLM' if USE_LLM else 'template'}")
-
-_tok = _llm = None
-
-
-def _ensure_llm():
-    global _tok, _llm
-    if _llm is None:
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-        _tok = AutoTokenizer.from_pretrained(LLM_ID)
-        _llm = AutoModelForCausalLM.from_pretrained(LLM_ID, torch_dtype="auto",
-                                                    device_map="auto")
-    return _tok, _llm
+      f" | img_size {analyzer.img_size} | report: template (deterministic)")
 
 
 def _overlay(gray: np.ndarray, cam: np.ndarray, alpha: float = 0.45) -> np.ndarray:
@@ -108,11 +94,7 @@ def run_analysis(image, threshold):
     top = max(scores, key=scores.get)                         # always show one heatmap
     overlay = _overlay(gray, analyzer.grad_cam(x, analyzer.labels.index(top)))
 
-    if USE_LLM:
-        from src.report import generate_report
-        report = generate_report(structured, *_ensure_llm())
-    else:
-        report = template_report(structured)
+    report = template_report(structured)   # deterministic + grounded: cannot assert undetected findings
 
     context = chat.build_context(scores, structured, report)
     return {"overlay": overlay, "scores": scores, "structured": structured,
@@ -163,6 +145,7 @@ def build_demo():
                                  file_types=["image", ".dcm", ".dicom"], type="filepath")
                 preview = gr.Image(label="Uploaded X-ray", interactive=False, height=240,
                                    visible=False)
+                change_btn = gr.Button("Change image", variant="secondary", visible=False)
                 thr = gr.Slider(0.1, 0.9, value=0.5, step=0.05, label="Detection threshold")
                 btn = gr.Button("Analyze", variant="primary", interactive=False)
             with gr.Column():
@@ -239,12 +222,24 @@ def build_demo():
             return (gr.update(visible=True, interactive=True),
                     gr.update(visible=True, interactive=True))
 
-        # One uploader for PNG/JPG/DICOM: load it, show a preview, and enable Analyze.
+        # One uploader for PNG/JPG/DICOM: on upload, show the preview, hide the (now-redundant)
+        # uploader, reveal "Change image", and enable Analyze. The uploader keeps its filepath
+        # value while hidden, so Analyze still receives it.
         def _on_upload(path):
             arr = _load_any(path)
-            return (gr.update(value=arr, visible=arr is not None),   # show preview only when loaded
-                    gr.update(interactive=arr is not None))
-        upload.change(_on_upload, upload, [preview, btn])
+            loaded = arr is not None
+            return (gr.update(value=arr, visible=loaded),   # preview: only when a file is loaded
+                    gr.update(interactive=loaded),          # Analyze: enabled only when loaded
+                    gr.update(visible=not loaded),          # uploader: hidden once a file is loaded
+                    gr.update(visible=loaded))              # "Change image": shown once loaded
+        upload.change(_on_upload, upload, [preview, btn, upload, change_btn])
+
+        def _reset_upload():                                # bring the uploader back to pick another
+            return (gr.update(value=None, visible=True),    # uploader visible + cleared
+                    gr.update(value=None, visible=False),   # preview cleared + hidden
+                    gr.update(interactive=False),           # Analyze disabled again
+                    gr.update(visible=False))               # hide "Change image"
+        change_btn.click(_reset_upload, None, [upload, preview, btn, change_btn])
 
         btn.click(ui_analyze, [upload, thr],
                   [out_img, out_scores, chatbot, ctx, download]).then(

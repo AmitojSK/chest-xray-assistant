@@ -79,7 +79,7 @@ X-ray ───▶│ DenseNet-121 (fine-tuned)  │──▶ per-finding probab
                         ▼
           ┌───────────────────────────┐
           │  Report generator          │──▶ TECHNIQUE / FINDINGS / IMPRESSION
-          │  (template  or  LLM)        │
+          │  (deterministic template)   │
           └───────────────────────────┘
                         │
                         ▼
@@ -186,15 +186,14 @@ The app reads a local `.env` file (via `python-dotenv`) or real env vars:
 | Variable | Default | Purpose |
 |---|---|---|
 | `XRAY_CKPT` | `checkpoints/chexpert_densenet121_7find.pt` | Fine-tuned checkpoint path |
-| `XRAY_LLM` | `0` | `1` = generate the report with a local LLM (else deterministic template) |
 | `XRAY_CHAT` | `auto` | Chat backend: `claude` / `local` / `off` / `auto` |
 | `ANTHROPIC_API_KEY` | — | Required for the Claude chat backend |
 | `XRAY_CLAUDE_MODEL` | `claude-opus-5-5` | Claude model for chat |
 | `XRAY_SHARE` | `0` | `1` = public Gradio share link (handy on Kaggle's GPU) |
 
-**Report modes:** the default **template** report is deterministic and cannot hallucinate (great
-for CPU). Set `XRAY_LLM=1` for an LLM-written report (needs a GPU for speed). **Chat** works
-best with the Claude API; the local LLM backend is available but slow on CPU.
+**Report:** the report is a deterministic **template** — it renders only the detected findings, so
+it cannot hallucinate, and it needs no GPU or API key. **Chat** works best with the Claude API (a
+tool-using agent); the local LLM backend is available but slow on CPU.
 
 ---
 
@@ -205,7 +204,7 @@ best with the Claude API; the local LLM backend is available but slow on CPU.
 | **Data** | CheXpert-v1.0-small, frontal images; patient-level train/val split (leakage-checked); CheXpert uncertainty-label policy applied per finding (ignore / U-Ones / U-Zeros) |
 | **Model** | `torchxrayvision` DenseNet-121 backbone + a fresh 7-finding head; fine-tuned with BCE + `pos_weight`, mixed precision, cosine LR; warm-started 224px → 320px (progressive resizing) |
 | **Localization** | Grad-CAM over the last conv features; centroid → patient-side anatomical zone (image-left = patient-right) |
-| **Report** | Structured findings → confidence tiers → report via a grounded prompt (LLM) or a deterministic template; a guardrail check flags any finding asserted-but-not-detected and any invented view |
+| **Report** | Structured findings → confidence tiers → a deterministic **template** report (grounded by construction: it renders only detected findings, so it cannot hallucinate). An LLM-report variant + a hallucination guardrail check live in `notebooks/02_llm_report.ipynb` but are intentionally not wired into the app |
 | **Chat** | Educational **tool-using agent** (Claude tool-calling): a `search_medical_knowledge` tool over a curated knowledge base + a `get_analysis_findings` tool, so the model *decides* when to look things up; grounded, strict system prompt (no diagnosis); Claude API or local LLM |
 | **Input** | Single uploader accepts **PNG/JPG or DICOM `.dcm`**; `pydicom` decodes DICOM (rescale slope/intercept, MONOCHROME1 invert, 8-bit) into the *same* preprocessing chain as a web image |
 | **Serving** | Gradio UI + FastAPI; live preview on upload; chat reveals only after an analysis; downloadable detailed report |
@@ -229,7 +228,7 @@ best with the Claude API; the local LLM backend is available but slow on CPU.
 
 PyTorch · torchxrayvision · scikit-image / scikit-learn · **pydicom** (DICOM) · Grad-CAM ·
 Gradio · FastAPI · Anthropic Claude API (tool-using agent, optional) · Qwen2.5 (optional local
-LLM) · Kaggle (training) · Hugging Face Spaces + ZeroGPU (hosting)
+chat LLM) · Kaggle (training) · Hugging Face Spaces + ZeroGPU (hosting)
 
 ## Acknowledgements
 
