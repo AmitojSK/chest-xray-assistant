@@ -78,18 +78,22 @@ def _load_any(path):
 
 
 @GPU
-def run_analysis(image, threshold):
-    """Core analysis (used by both the UI and the /predict API)."""
+def run_analysis(image, floors=None):
+    """Core analysis (used by both the UI and the /predict API).
+
+    `floors` sets the detection threshold: None uses the per-finding FINDING_FLOORS
+    map (the default); pass a float for a single global override (the API exposes this).
+    """
     analyzer.to("cuda" if torch.cuda.is_available() else "cpu")   # ZeroGPU: GPU is live here
     gray = analyzer.preprocess(image)[0]                      # [size, size]
     x = torch.from_numpy(gray[None, None]).float().to(analyzer.device)
     scores = analyzer.scores(x)
 
-    base = structure_findings(scores, floor=float(threshold))
+    base = structure_findings(scores, floors=floors)
     locations = {d["finding"]: heatmap_location(
         analyzer.grad_cam(x, analyzer.labels.index(d["finding"])))
         for d in base["detected"]}
-    structured = structure_findings(scores, locations=locations, floor=float(threshold))
+    structured = structure_findings(scores, locations=locations, floors=floors)
 
     top = max(scores, key=scores.get)                         # always show one heatmap
     overlay = _overlay(gray, analyzer.grad_cam(x, analyzer.labels.index(top)))
@@ -98,7 +102,7 @@ def run_analysis(image, threshold):
 
     context = chat.build_context(scores, structured, report)
     return {"overlay": overlay, "scores": scores, "structured": structured,
-            "report": report, "context": context, "threshold": float(threshold)}
+            "report": report, "context": context}
 
 
 def write_detailed_report(r: dict) -> str:
@@ -109,7 +113,7 @@ def write_detailed_report(r: dict) -> str:
         "# Chest X-ray Analysis — Detailed Report", "",
         f"_Generated: {datetime.datetime.now():%Y-%m-%d %H:%M}_  ",
         f"_Model: {'fine-tuned' if analyzer.fine_tuned else 'generic'} DenseNet-121, "
-        f"{analyzer.img_size}px · detection threshold {r['threshold']:.2f}_", "",
+        f"{analyzer.img_size}px · per-finding detection thresholds_", "",
         "## Per-finding probabilities", "", "| Finding | Probability | Tier |", "|---|---|---|",
     ]
     for k, v in sorted(scores.items(), key=lambda kv: -kv[1]):
@@ -143,10 +147,9 @@ def build_demo():
             with gr.Column():
                 upload = gr.File(label="Upload chest X-ray (PNG, JPG, or DICOM .dcm)",
                                  file_types=["image", ".dcm", ".dicom"], type="filepath")
-                preview = gr.Image(label="Uploaded X-ray", interactive=False, height=240,
+                preview = gr.Image(label="Uploaded X-ray", interactive=False, height=460,
                                    visible=False)
                 change_btn = gr.Button("Change image", variant="secondary", visible=False)
-                thr = gr.Slider(0.1, 0.9, value=0.5, step=0.05, label="Detection threshold")
                 btn = gr.Button("Analyze", variant="primary", interactive=False)
             with gr.Column():
                 out_img = gr.Image(label="Grad-CAM (top finding)")
@@ -179,11 +182,11 @@ def build_demo():
             download = gr.DownloadButton("Download detailed report",
                                          interactive=False, visible=False)
 
-        def ui_analyze(upload_path, threshold):
+        def ui_analyze(upload_path):
             arr = _load_any(upload_path)
             if arr is None:
                 return None, {}, [], "", None
-            r = run_analysis(arr, threshold)
+            r = run_analysis(arr)
             label_scores = {k: round(v, 3)
                             for k, v in sorted(r["scores"].items(), key=lambda kv: -kv[1])}
             seed = ([{"role": "assistant", "content": r["report"]}] if msg_format
@@ -241,7 +244,7 @@ def build_demo():
                     gr.update(visible=False))               # hide "Change image"
         change_btn.click(_reset_upload, None, [upload, preview, btn, change_btn])
 
-        btn.click(ui_analyze, [upload, thr],
+        btn.click(ui_analyze, [upload],
                   [out_img, out_scores, chatbot, ctx, download]).then(
             _enable_chat, None, [question, download])
         question.submit(add_user, [question, chatbot], [question, chatbot]).then(

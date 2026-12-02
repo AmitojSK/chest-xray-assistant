@@ -20,23 +20,48 @@ import numpy as np
 DISCLAIMER = ("AI-generated draft for educational purposes only; not a diagnosis. "
               "Requires review by a qualified radiologist.")
 
-# Default tier cutoffs (override per-call, e.g. from a UI slider).
-REPORT_FLOOR = 0.50    # below this -> pertinent negative
+# Tier cutoffs. REPORT_FLOOR is the default detection threshold; TIER_* are the
+# (global) language gradations applied to any detected finding.
+REPORT_FLOOR = 0.50    # default floor: below this -> pertinent negative
 TIER_PRESENT = 0.70    # >= -> 'present'
-TIER_PROBABLE = 0.55   # >= -> 'probable'; between FLOOR and this -> 'possible'
+TIER_PROBABLE = 0.55   # >= -> 'probable'; between floor and this -> 'possible'
+
+# Per-finding detection thresholds: the probability floor below which a finding is
+# reported as a pertinent negative. These are HEURISTIC operating points, NOT tuned on
+# a validation set (we don't persist val scores, and published thresholds are
+# model-specific so they don't transfer). Two axes set them:
+#   * clinical miss-cost          -> LOWER floor (more sensitive) for dangerous findings;
+#   * label noise / low AUROC / non-urgency -> HIGHER floor (more specific) so a noisy
+#     finding doesn't flood the report with low-value false positives.
+# The principled replacement is per-finding tuning on validation (maximise Youden's J or
+# F1, or fix a target sensitivity) once probabilities are calibrated -- see notes 05.
+# Any finding not listed falls back to REPORT_FLOOR.
+FINDING_FLOORS = {
+    "Pneumothorax":     0.30,   # life-threatening (tension PTX) -> maximise sensitivity
+    "Edema":            0.40,   # pulmonary edema / fluid overload -> actionable
+    "Pleural Effusion": 0.45,   # actionable; model strong (AUROC ~0.87) -> control FPs
+    "Consolidation":    0.45,   # ?pneumonia, actionable; labels noisy -> not too low
+    "Lung Lesion":      0.45,   # ?malignancy, actionable; moderate reliability
+    "Cardiomegaly":     0.50,   # chronic, not an emergency -> standard cut
+    "Atelectasis":      0.55,   # common, often minor; noisiest label (AUROC ~0.70)
+}
 
 
 def confidence_tier(p: float, floor: float = REPORT_FLOOR,
                     probable: float = TIER_PROBABLE,
                     present: float = TIER_PRESENT) -> Optional[str]:
-    """Map a probability to a reporting confidence tier (or None = negative)."""
+    """Map a probability to a reporting confidence tier (or None = negative).
+
+    `floor` is the detection threshold and is checked FIRST, so a per-finding floor
+    above `probable` is honoured (that finding simply has no 'possible' band).
+    """
+    if p < floor:
+        return None
     if p >= present:
         return "present"
     if p >= probable:
         return "probable"
-    if p >= floor:
-        return "possible"
-    return None
+    return "possible"
 
 
 def heatmap_location(cam: np.ndarray) -> str:
@@ -57,16 +82,23 @@ def heatmap_location(cam: np.ndarray) -> str:
 
 def structure_findings(scores: dict[str, float],
                        locations: Optional[dict[str, str]] = None,
-                       floor: float = REPORT_FLOOR,
+                       floors=None,
                        probable: float = TIER_PROBABLE,
                        present: float = TIER_PRESENT) -> dict:
-    """Split findings into tiered detections and pertinent negatives."""
+    """Split findings into tiered detections and pertinent negatives.
+
+    `floors` is the detection threshold: None (default) uses the per-finding
+    FINDING_FLOORS map; a {finding: floor} dict overrides it; a single float applies
+    one global floor to every finding.
+    """
     locations = locations or {}
+    floors = FINDING_FLOORS if floors is None else floors
     detected, negatives = [], []
     for name, prob in scores.items():
         if not name:
             continue
-        tier = confidence_tier(float(prob), floor, probable, present)
+        fl = floors.get(name, REPORT_FLOOR) if isinstance(floors, dict) else float(floors)
+        tier = confidence_tier(float(prob), fl, probable, present)
         if tier is None:
             negatives.append(name)
             continue

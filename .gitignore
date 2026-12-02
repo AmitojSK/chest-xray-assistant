@@ -28,6 +28,9 @@ env/
 .env
 .env.*
 
+# Local deploy helper (uses an HF token at runtime) — never commit
+deploy-hf.ps1
+
 # OS / editor
 .DS_Store
 Thumbs.db

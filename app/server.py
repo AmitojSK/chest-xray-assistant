@@ -2,7 +2,7 @@
 
 Run: uvicorn app.server:app --host 0.0.0.0 --port 8000
   - UI:   http://localhost:8000/
-  - API:  POST http://localhost:8000/predict  (multipart file=<image>, threshold=0.5)
+  - API:  POST http://localhost:8000/predict  (multipart file=<image>; optional threshold override)
 """
 from __future__ import annotations
 
@@ -25,10 +25,12 @@ def health():
 
 
 @api.post("/predict")
-async def predict(file: UploadFile = File(...), threshold: float = Form(0.5)):
+async def predict(file: UploadFile = File(...), threshold: float | None = Form(None)):
+    """Analyze an uploaded image. `threshold` is an optional *global* detection-floor
+    override; omit it to use the per-finding thresholds (the default)."""
     data = await file.read()
     img = skimage.io.imread(io.BytesIO(data))
-    r = run_analysis(img, threshold)
+    r = run_analysis(img, floors=threshold)
     return JSONResponse({"scores": r["scores"], "report": r["report"]})
 
 
