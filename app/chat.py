@@ -110,8 +110,12 @@ def _dispatch(name: str, tool_input: dict, context: str) -> str:
     return f"Unknown tool: {name}"
 
 
-def _claude_agent(history: list[dict], context: str) -> str:
-    """Tool-using agent loop over the Anthropic Messages API."""
+def _claude_agent_stream(history: list[dict], context: str):
+    """Tool-using agent loop over the Anthropic Messages API, STREAMING the answer.
+
+    Yields the answer-so-far (cumulative) as tokens arrive, so the UI can render it
+    progressively. Tool-use rounds run silently between text; the final text streams.
+    """
     import anthropic
     client = anthropic.Anthropic()
     system = (SYSTEM
@@ -121,13 +125,20 @@ def _claude_agent(history: list[dict], context: str) -> str:
                 "conditions, and `get_analysis_findings` to re-read this image's analysis. Prefer "
                 "facts from the tools over your own memory.")
     messages = [dict(m) for m in history]
-    final = ""
+    full = ""
     for _ in range(4):                                   # cap tool-use rounds
-        resp = client.messages.create(model=CLAUDE_MODEL, max_tokens=1024,
-                                      system=system, messages=messages, tools=TOOLS)
+        with client.messages.stream(model=CLAUDE_MODEL, max_tokens=1024,
+                                     system=system, messages=messages, tools=TOOLS) as stream:
+            round_text = ""
+            for delta in stream.text_stream:
+                round_text += delta
+                yield full + round_text                  # cumulative: grows as it streams
+            resp = stream.get_final_message()
+        full += round_text
         if resp.stop_reason == "refusal":
-            return ("I can't help with that request. For concerns about your own health, "
-                    "please consult a qualified clinician.")
+            yield ("I can't help with that request. For concerns about your own health, "
+                   "please consult a qualified clinician.")
+            return
         if resp.stop_reason == "tool_use":
             messages.append({"role": "assistant", "content": resp.content})
             results = []
@@ -137,9 +148,9 @@ def _claude_agent(history: list[dict], context: str) -> str:
                                     "content": _dispatch(b.name, b.input, context)})
             messages.append({"role": "user", "content": results})
             continue
-        final = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text").strip()
         break
-    return final or "Sorry, I couldn't produce an answer."
+    if not full.strip():
+        yield "Sorry, I couldn't produce an answer."
 
 
 def _local_answer(history: list[dict], context: str) -> str:
@@ -154,8 +165,12 @@ def _local_answer(history: list[dict], context: str) -> str:
     return tok.decode(gen[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
 
 
-def answer(history: list[dict], context: str) -> str:
-    """Answer the latest user turn (history ends with it), grounded in `context`."""
+def answer_stream(history: list[dict], context: str):
+    """Yield the answer to the latest user turn (cumulative), grounded in `context`.
+
+    Each yield is the full answer-so-far, so a UI can stream it. The Claude backend
+    streams token-by-token; the local backend yields once (it isn't token-streamed).
+    """
     # Gradio 6 message dicts carry extra keys (metadata, options); the Anthropic API
     # permits only role/content per message, so keep just those (fixes a 400:
     # "messages.0.metadata: Extra inputs are not permitted").
@@ -163,11 +178,13 @@ def answer(history: list[dict], context: str) -> str:
     while hist and hist[0].get("role") == "assistant":   # Claude needs a user-first history
         hist = hist[1:]
     if not hist:
-        return "Please type a question about the findings."
+        yield "Please type a question about the findings."
+        return
     b = _backend()
     try:
         if b == "claude":
-            return _claude_agent(hist, context)
+            yield from _claude_agent_stream(hist, context)
+            return
         if b == "local":
             # The local backend has no tool loop, so retrieve + inject the knowledge (RAG).
             from app import knowledge
@@ -176,9 +193,19 @@ def answer(history: list[dict], context: str) -> str:
             in_analysis = [t for t in knowledge.KNOWLEDGE if t.lower() in (context or "").lower()]
             refs = knowledge.retrieve(last_user, in_analysis)
             ctx = context + (f"\n\nREFERENCE MATERIAL (educational):\n{refs}" if refs else "")
-            return _local_answer(hist, ctx)
+            yield _local_answer(hist, ctx)
+            return
     except Exception as e:
-        return f"[chat unavailable: {type(e).__name__}: {e}]"
-    return ("Chat needs an LLM backend. Set XRAY_CHAT=claude with an Anthropic API key "
-            "(ANTHROPIC_API_KEY) for the tool-using agent, or XRAY_CHAT=local after "
-            "`pip install transformers accelerate`.")
+        yield f"[chat unavailable: {type(e).__name__}: {e}]"
+        return
+    yield ("Chat needs an LLM backend. Set XRAY_CHAT=claude with an Anthropic API key "
+           "(ANTHROPIC_API_KEY) for the tool-using agent, or XRAY_CHAT=local after "
+           "`pip install transformers accelerate`.")
+
+
+def answer(history: list[dict], context: str) -> str:
+    """Non-streaming convenience: the final answer (consumes `answer_stream`)."""
+    final = ""
+    for chunk in answer_stream(history, context):
+        final = chunk
+    return final

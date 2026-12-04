@@ -12,6 +12,9 @@ fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9
 
+# PDF export for the downloadable detailed report
+fpdf2>=2.7
+
 # Loads a local .env file (e.g. ANTHROPIC_API_KEY, XRAY_* settings)
 python-dotenv>=1.0
 

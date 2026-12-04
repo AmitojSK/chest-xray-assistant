@@ -106,30 +106,71 @@ def run_analysis(image, floors=None):
 
 
 def write_detailed_report(r: dict) -> str:
-    """Write a full report (probabilities, tiers, locations, drafted text) and return its path."""
+    """Render a full PDF report (probabilities, tiers, locations, drafted text); return its path."""
+    from fpdf import FPDF
+
     scores, structured = r["scores"], r["structured"]
     tiers = {d["finding"]: d["tier"] for d in structured["detected"]}
-    lines = [
-        "# Chest X-ray Analysis — Detailed Report", "",
-        f"_Generated: {datetime.datetime.now():%Y-%m-%d %H:%M}_  ",
-        f"_Model: {'fine-tuned' if analyzer.fine_tuned else 'generic'} DenseNet-121, "
-        f"{analyzer.img_size}px · per-finding detection thresholds_", "",
-        "## Per-finding probabilities", "", "| Finding | Probability | Tier |", "|---|---|---|",
-    ]
+
+    def tx(s):  # core PDF fonts are latin-1; drop anything outside it
+        return str(s).encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF(format="A4")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 10, "Chest X-ray Analysis - Detailed Report", ln=1)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(0, 5, tx(f"Generated: {datetime.datetime.now():%Y-%m-%d %H:%M}"), ln=1)
+    pdf.cell(0, 5, tx(f"Model: {'fine-tuned' if analyzer.fine_tuned else 'generic'} "
+                      f"DenseNet-121, {analyzer.img_size}px - per-finding detection thresholds"),
+             ln=1)
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Per-finding probabilities", ln=1)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_fill_color(235, 235, 235)
+    pdf.cell(95, 7, "Finding", border=1, fill=True)
+    pdf.cell(40, 7, "Probability", border=1, fill=True, align="C")
+    pdf.cell(40, 7, "Tier", border=1, fill=True, align="C")
+    pdf.ln()
+    pdf.set_font("Helvetica", "", 10)
     for k, v in sorted(scores.items(), key=lambda kv: -kv[1]):
-        lines.append(f"| {k} | {v:.0%} | {tiers.get(k, '—')} |")
-    lines += ["", "## Detected findings (above threshold)", ""]
+        pdf.cell(95, 7, tx(k), border=1)
+        pdf.cell(40, 7, f"{v:.0%}", border=1, align="C")
+        pdf.cell(40, 7, tx(tiers.get(k, "-")), border=1, align="C")
+        pdf.ln()
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Detected findings (above threshold)", ln=1)
+    pdf.set_font("Helvetica", "", 10)
     if structured["detected"]:
         for d in structured["detected"]:
-            lines.append(f"- **{d['finding']}** — {d['tier']}, {d['probability']:.0%}, "
-                         f"{d.get('location', 'n/a')}")
+            pdf.multi_cell(0, 6, tx(f"- {d['finding']}: {d['tier']}, {d['probability']:.0%}, "
+                                    f"{d.get('location', 'n/a')}"))
     else:
-        lines.append("- None above threshold.")
-    lines += ["", "## Drafted report", "", r["report"], "", "---",
-              "_Educational use only; not a diagnosis. Requires review by a qualified radiologist._"]
-    path = os.path.join(tempfile.gettempdir(), "chest_xray_detailed_report.md")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+        pdf.cell(0, 6, "- None above threshold.", ln=1)
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Drafted report", ln=1)
+    pdf.set_font("Courier", "", 9)
+    for line in r["report"].split("\n"):
+        pdf.multi_cell(0, 5, tx(line) if line.strip() else " ")
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.set_text_color(90, 90, 90)
+    pdf.multi_cell(0, 5, "Educational use only; not a diagnosis. "
+                         "Requires review by a qualified radiologist.")
+
+    path = os.path.join(tempfile.gettempdir(), "chest_xray_detailed_report.pdf")
+    pdf.output(path)
     return path
 
 
@@ -170,16 +211,17 @@ def build_demo():
                 _gr_major = 6
             _has_type = "type" in inspect.signature(gr.Chatbot.__init__).parameters
             if _has_type:
-                chatbot = gr.Chatbot(type="messages", height=420, label="Assistant")
+                chatbot = gr.Chatbot(type="messages", height=420, label="Assistant",
+                                     autoscroll=True)
                 msg_format = True
             else:
-                chatbot = gr.Chatbot(height=420, label="Assistant")
+                chatbot = gr.Chatbot(height=420, label="Assistant", autoscroll=True)
                 msg_format = _gr_major >= 5       # v6 defaults to messages; <4 uses tuples
             question = gr.Textbox(
                 show_label=False, interactive=False, visible=False, lines=1, max_lines=4,
                 submit_btn="Ask", stop_btn=False, elem_classes=["ask-box"],
                 placeholder="Ask about the findings, e.g. 'What is pneumothorax?'")
-            download = gr.DownloadButton("Download detailed report",
+            download = gr.DownloadButton("Download detailed report (PDF)",
                                          interactive=False, visible=False)
 
         def ui_analyze(upload_path):
@@ -203,14 +245,22 @@ def build_demo():
             return "", history + [[message, None]]
 
         def bot_reply(history, context):
-            # Step 2: generate the answer (the chat shows a thinking indicator meanwhile).
+            # Step 2: STREAM the answer token-by-token (yielding growing history), so the
+            # chat fills in progressively and the view scrolls with it instead of jumping.
             history = history or []
             if not history:
-                return history
+                yield history
+                return
             context = context or "No analysis has been run yet."
             if msg_format:
-                reply = chat.answer(history, context)
-                return history + [{"role": "assistant", "content": reply}]
+                history = history + [{"role": "assistant", "content": ""}]
+                for partial in chat.answer_stream(history[:-1], context):
+                    history[-1]["content"] = partial
+                    yield history
+                if not history[-1]["content"]:
+                    history[-1]["content"] = "Sorry, I couldn't produce an answer."
+                    yield history
+                return
             # tuple format: last turn is [user_msg, None]
             conv = []
             for turn in history:
@@ -218,8 +268,9 @@ def build_demo():
                     conv.append({"role": "user", "content": turn[0]})
                 if turn[1]:
                     conv.append({"role": "assistant", "content": turn[1]})
-            history[-1][1] = chat.answer(conv, context)
-            return history
+            for partial in chat.answer_stream(conv, context):
+                history[-1][1] = partial
+                yield history
 
         def _enable_chat():
             return (gr.update(visible=True, interactive=True),
@@ -228,21 +279,37 @@ def build_demo():
         # One uploader for PNG/JPG/DICOM: on upload, show the preview, hide the (now-redundant)
         # uploader, reveal "Change image", and enable Analyze. The uploader keeps its filepath
         # value while hidden, so Analyze still receives it.
+        # Clearing a stale result: a new upload (or "Change image") wipes the heatmap,
+        # findings, chat, context, and hides the question box + download, so nothing from
+        # the previous image lingers until the user clicks Analyze again.
+        _CLEARED = (None,                                   # out_img: clear heatmap
+                    None,                                   # out_scores: clear findings
+                    [],                                     # chatbot: clear chat
+                    "",                                     # ctx: clear grounding context
+                    gr.update(value="", visible=False, interactive=False),  # question
+                    gr.update(visible=False, interactive=False))            # download
+
         def _on_upload(path):
             arr = _load_any(path)
             loaded = arr is not None
             return (gr.update(value=arr, visible=loaded),   # preview: only when a file is loaded
                     gr.update(interactive=loaded),          # Analyze: enabled only when loaded
                     gr.update(visible=not loaded),          # uploader: hidden once a file is loaded
-                    gr.update(visible=loaded))              # "Change image": shown once loaded
-        upload.change(_on_upload, upload, [preview, btn, upload, change_btn])
+                    gr.update(visible=loaded),              # "Change image": shown once loaded
+                    *_CLEARED)
+        upload.change(_on_upload, upload,
+                      [preview, btn, upload, change_btn,
+                       out_img, out_scores, chatbot, ctx, question, download])
 
         def _reset_upload():                                # bring the uploader back to pick another
             return (gr.update(value=None, visible=True),    # uploader visible + cleared
                     gr.update(value=None, visible=False),   # preview cleared + hidden
                     gr.update(interactive=False),           # Analyze disabled again
-                    gr.update(visible=False))               # hide "Change image"
-        change_btn.click(_reset_upload, None, [upload, preview, btn, change_btn])
+                    gr.update(visible=False),               # hide "Change image"
+                    *_CLEARED)
+        change_btn.click(_reset_upload, None,
+                         [upload, preview, btn, change_btn,
+                          out_img, out_scores, chatbot, ctx, question, download])
 
         btn.click(ui_analyze, [upload],
                   [out_img, out_scores, chatbot, ctx, download]).then(
