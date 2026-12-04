@@ -156,7 +156,10 @@ def _local_answer(history: list[dict], context: str) -> str:
 
 def answer(history: list[dict], context: str) -> str:
     """Answer the latest user turn (history ends with it), grounded in `context`."""
-    hist = list(history)
+    # Gradio 6 message dicts carry extra keys (metadata, options); the Anthropic API
+    # permits only role/content per message, so keep just those (fixes a 400:
+    # "messages.0.metadata: Extra inputs are not permitted").
+    hist = [{"role": m["role"], "content": m["content"]} for m in history]
     while hist and hist[0].get("role") == "assistant":   # Claude needs a user-first history
         hist = hist[1:]
     if not hist:
