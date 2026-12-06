@@ -108,6 +108,7 @@ def run_analysis(image, floors=None):
 def write_detailed_report(r: dict) -> str:
     """Render a full PDF report (probabilities, tiers, locations, drafted text); return its path."""
     from fpdf import FPDF
+    from fpdf.enums import XPos, YPos  # multi_cell: return to left margin, next line
 
     scores, structured = r["scores"], r["structured"]
     tiers = {d["finding"]: d["tier"] for d in structured["detected"]}
@@ -152,7 +153,8 @@ def write_detailed_report(r: dict) -> str:
     if structured["detected"]:
         for d in structured["detected"]:
             pdf.multi_cell(0, 6, tx(f"- {d['finding']}: {d['tier']}, {d['probability']:.0%}, "
-                                    f"{d.get('location', 'n/a')}"))
+                                    f"{d.get('location', 'n/a')}"),
+                           new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     else:
         pdf.cell(0, 6, "- None above threshold.", ln=1)
     pdf.ln(4)
@@ -161,13 +163,15 @@ def write_detailed_report(r: dict) -> str:
     pdf.cell(0, 8, "Drafted report", ln=1)
     pdf.set_font("Courier", "", 9)
     for line in r["report"].split("\n"):
-        pdf.multi_cell(0, 5, tx(line) if line.strip() else " ")
+        pdf.multi_cell(0, 5, tx(line) if line.strip() else " ",
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(4)
 
     pdf.set_font("Helvetica", "I", 8)
     pdf.set_text_color(90, 90, 90)
     pdf.multi_cell(0, 5, "Educational use only; not a diagnosis. "
-                         "Requires review by a qualified radiologist.")
+                         "Requires review by a qualified radiologist.",
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     path = os.path.join(tempfile.gettempdir(), "chest_xray_detailed_report.pdf")
     pdf.output(path)
@@ -227,13 +231,21 @@ def build_demo():
         def ui_analyze(upload_path):
             arr = _load_any(upload_path)
             if arr is None:
-                return None, {}, [], "", None
+                return None, {}, [], "", gr.update(visible=False, interactive=False)
             r = run_analysis(arr)
             label_scores = {k: round(v, 3)
                             for k, v in sorted(r["scores"].items(), key=lambda kv: -kv[1])}
             seed = ([{"role": "assistant", "content": r["report"]}] if msg_format
                     else [[None, r["report"]]])
-            return r["overlay"], label_scores, seed, r["context"], write_detailed_report(r)
+            try:                                            # a PDF failure must not break analysis
+                pdf_path = write_detailed_report(r)
+            except Exception as e:
+                print(f"[detailed report PDF failed: {type(e).__name__}: {e}]", file=sys.stderr)
+                pdf_path = None
+            # Show the download only if the PDF was actually produced.
+            dl = gr.update(value=pdf_path, visible=pdf_path is not None,
+                           interactive=pdf_path is not None)
+            return r["overlay"], label_scores, seed, r["context"], dl
 
         def add_user(message, history):
             # Step 1: immediately show the user's message and clear the input.
@@ -272,9 +284,8 @@ def build_demo():
                 history[-1][1] = partial
                 yield history
 
-        def _enable_chat():
-            return (gr.update(visible=True, interactive=True),
-                    gr.update(visible=True, interactive=True))
+        def _enable_chat():                                 # reveal the question box after analysis
+            return gr.update(visible=True, interactive=True)
 
         # One uploader for PNG/JPG/DICOM: on upload, show the preview, hide the (now-redundant)
         # uploader, reveal "Change image", and enable Analyze. The uploader keeps its filepath
@@ -313,7 +324,7 @@ def build_demo():
 
         btn.click(ui_analyze, [upload],
                   [out_img, out_scores, chatbot, ctx, download]).then(
-            _enable_chat, None, [question, download])
+            _enable_chat, None, [question])
         question.submit(add_user, [question, chatbot], [question, chatbot]).then(
             bot_reply, [chatbot, ctx], [chatbot])
     return demo
