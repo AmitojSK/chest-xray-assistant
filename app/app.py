@@ -200,6 +200,9 @@ def build_demo():
                 out_img = gr.Image(label="Grad-CAM (top finding)")
                 out_scores = gr.Label(label="Findings - probability", num_top_classes=7)
         ctx = gr.State("")
+        # Holds just what the detailed PDF needs (scores/structured/report). Analyze fills it;
+        # the Download button renders the PDF from it on demand, so Analyze does no PDF work.
+        report_data = gr.State()
 
         # Chat-only panel: Analyze posts the drafted report as the assistant's first message,
         # then enables the question box + Ask button. No separate report textbox.
@@ -231,21 +234,16 @@ def build_demo():
         def ui_analyze(upload_path):
             arr = _load_any(upload_path)
             if arr is None:
-                return None, {}, [], "", gr.update(visible=False, interactive=False)
+                return None, {}, [], "", None
             r = run_analysis(arr)
             label_scores = {k: round(v, 3)
                             for k, v in sorted(r["scores"].items(), key=lambda kv: -kv[1])}
             seed = ([{"role": "assistant", "content": r["report"]}] if msg_format
                     else [[None, r["report"]]])
-            try:                                            # a PDF failure must not break analysis
-                pdf_path = write_detailed_report(r)
-            except Exception as e:
-                print(f"[detailed report PDF failed: {type(e).__name__}: {e}]", file=sys.stderr)
-                pdf_path = None
-            # Show the download only if the PDF was actually produced.
-            dl = gr.update(value=pdf_path, visible=pdf_path is not None,
-                           interactive=pdf_path is not None)
-            return r["overlay"], label_scores, seed, r["context"], dl
+            # Keep only what the detailed PDF needs; the PDF is built on demand when the user
+            # clicks Download, so Analyze stays fast and does no report rendering.
+            data = {"scores": r["scores"], "structured": r["structured"], "report": r["report"]}
+            return r["overlay"], label_scores, seed, r["context"], data
 
         def add_user(message, history):
             # Step 1: immediately show the user's message and clear the input.
@@ -284,8 +282,18 @@ def build_demo():
                 history[-1][1] = partial
                 yield history
 
-        def _enable_chat():                                 # reveal the question box after analysis
-            return gr.update(visible=True, interactive=True)
+        def _enable_chat():                                 # reveal question box + download after analysis
+            return (gr.update(visible=True, interactive=True),   # question
+                    gr.update(visible=True, interactive=True))   # download (builds PDF on click)
+
+        def make_report(data):                              # build the PDF on demand (Download click)
+            if not data:
+                raise gr.Error("Run Analyze first to generate a report.")
+            try:
+                return write_detailed_report(data)
+            except Exception as e:
+                print(f"[detailed report PDF failed: {type(e).__name__}: {e}]", file=sys.stderr)
+                raise gr.Error("Sorry - could not generate the PDF report.")
 
         # One uploader for PNG/JPG/DICOM: on upload, show the preview, hide the (now-redundant)
         # uploader, reveal "Change image", and enable Analyze. The uploader keeps its filepath
@@ -297,8 +305,9 @@ def build_demo():
                     None,                                   # out_scores: clear findings
                     [],                                     # chatbot: clear chat
                     "",                                     # ctx: clear grounding context
-                    gr.update(value="", visible=False, interactive=False),  # question
-                    gr.update(visible=False, interactive=False))            # download
+                    None,                                   # report_data: drop stale PDF data
+                    gr.update(value="", visible=False, interactive=False),    # question
+                    gr.update(value=None, visible=False, interactive=False))  # download
 
         def _on_upload(path):
             arr = _load_any(path)
@@ -310,7 +319,7 @@ def build_demo():
                     *_CLEARED)
         upload.change(_on_upload, upload,
                       [preview, btn, upload, change_btn,
-                       out_img, out_scores, chatbot, ctx, question, download])
+                       out_img, out_scores, chatbot, ctx, report_data, question, download])
 
         def _reset_upload():                                # bring the uploader back to pick another
             return (gr.update(value=None, visible=True),    # uploader visible + cleared
@@ -320,11 +329,13 @@ def build_demo():
                     *_CLEARED)
         change_btn.click(_reset_upload, None,
                          [upload, preview, btn, change_btn,
-                          out_img, out_scores, chatbot, ctx, question, download])
+                          out_img, out_scores, chatbot, ctx, report_data, question, download])
 
         btn.click(ui_analyze, [upload],
-                  [out_img, out_scores, chatbot, ctx, download]).then(
-            _enable_chat, None, [question])
+                  [out_img, out_scores, chatbot, ctx, report_data]).then(
+            _enable_chat, None, [question, download])
+        # Download builds the PDF on click and serves it (no PDF work during Analyze).
+        download.click(make_report, [report_data], [download])
         question.submit(add_user, [question, chatbot], [question, chatbot]).then(
             bot_reply, [chatbot, ctx], [chatbot])
     return demo
