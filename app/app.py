@@ -181,7 +181,12 @@ def write_detailed_report(r: dict) -> str:
 def build_demo():
     css = (".ask-box button {background: var(--button-primary-background-fill) !important; "
            "color: var(--button-primary-text-color) !important; "
-           "border-color: var(--button-primary-border-color) !important;}")
+           "border-color: var(--button-primary-border-color) !important;}"
+           # Keep ONE vertical scrollbar in the chat: let only the message list (.bubble-wrap)
+           # scroll, and stop a streaming message from spawning its own inner scrollbar mid-answer.
+           " #xray-chat .bubble-wrap {overflow-y: auto !important;}"
+           " #xray-chat .message-wrap, #xray-chat .message, #xray-chat .message-content "
+           "{overflow: visible !important; max-height: none !important;}")
     with gr.Blocks(title="Chest X-ray Analyzer", css=css) as demo:
         gr.Markdown(
             "# Chest X-ray Analyzer\n"
@@ -219,10 +224,11 @@ def build_demo():
             _has_type = "type" in inspect.signature(gr.Chatbot.__init__).parameters
             if _has_type:
                 chatbot = gr.Chatbot(type="messages", height=420, label="Assistant",
-                                     autoscroll=True)
+                                     autoscroll=True, elem_id="xray-chat")
                 msg_format = True
             else:
-                chatbot = gr.Chatbot(height=420, label="Assistant", autoscroll=True)
+                chatbot = gr.Chatbot(height=420, label="Assistant", autoscroll=True,
+                                     elem_id="xray-chat")
                 msg_format = _gr_major >= 5       # v6 defaults to messages; <4 uses tuples
             question = gr.Textbox(
                 show_label=False, interactive=False, visible=False, lines=1, max_lines=4,
@@ -292,6 +298,8 @@ def build_demo():
             try:
                 return write_detailed_report(data)
             except Exception as e:
+                import traceback
+                traceback.print_exc()
                 print(f"[detailed report PDF failed: {type(e).__name__}: {e}]", file=sys.stderr)
                 raise gr.Error("Sorry - could not generate the PDF report.")
 
@@ -317,19 +325,21 @@ def build_demo():
                     gr.update(visible=not loaded),          # uploader: hidden once a file is loaded
                     gr.update(visible=loaded),              # "Change image": shown once loaded
                     *_CLEARED)
-        upload.change(_on_upload, upload,
+        # Bind to `.upload` (fires only on a real user file pick), NOT `.change` (which also fires
+        # on programmatic value resets). This is what lets "Change image" reset the uploader without
+        # discarding the current result until the user actually loads a new image.
+        upload.upload(_on_upload, upload,
                       [preview, btn, upload, change_btn,
                        out_img, out_scores, chatbot, ctx, report_data, question, download])
 
-        def _reset_upload():                                # bring the uploader back to pick another
-            return (gr.update(value=None, visible=True),    # uploader visible + cleared
-                    gr.update(value=None, visible=False),   # preview cleared + hidden
-                    gr.update(interactive=False),           # Analyze disabled again
-                    gr.update(visible=False),               # hide "Change image"
-                    *_CLEARED)
-        change_btn.click(_reset_upload, None,
-                         [upload, preview, btn, change_btn,
-                          out_img, out_scores, chatbot, ctx, report_data, question, download])
+        def _reset_upload():                                # reveal a fresh uploader to pick a new image
+            # Keep the current image/analysis/chat intact. Nothing is discarded here: the old
+            # result stays until a NEW image actually loads (then _on_upload clears it). Resetting
+            # the uploader value shows an empty drop zone, but because the load handler is bound to
+            # `.upload` (user file picks only), this programmatic reset does NOT fire it - so a
+            # cancelled file dialog changes nothing.
+            return gr.update(value=None, visible=True)
+        change_btn.click(_reset_upload, None, [upload])
 
         btn.click(ui_analyze, [upload],
                   [out_img, out_scores, chatbot, ctx, report_data]).then(

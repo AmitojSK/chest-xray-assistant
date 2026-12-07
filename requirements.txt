@@ -15,5 +15,8 @@ spaces>=0.30
 # (otherwise the chat shows a setup hint and everything else still works).
 anthropic>=0.40
 
+# PDF export for the downloadable detailed report (built on Download click).
+fpdf2>=2.7
+
 # Training-only extras (pandas, scikit-learn, pydicom, tqdm, opencv) are installed by the
 # Kaggle notebooks themselves and are not needed to run the app.
