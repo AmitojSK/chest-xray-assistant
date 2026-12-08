@@ -182,11 +182,12 @@ def build_demo():
     css = (".ask-box button {background: var(--button-primary-background-fill) !important; "
            "color: var(--button-primary-text-color) !important; "
            "border-color: var(--button-primary-border-color) !important;}"
-           # Keep ONE vertical scrollbar in the chat: let only the message list (.bubble-wrap)
-           # scroll, and stop a streaming message from spawning its own inner scrollbar mid-answer.
-           " #xray-chat .bubble-wrap {overflow-y: auto !important;}"
-           " #xray-chat .message-wrap, #xray-chat .message, #xray-chat .message-content "
-           "{overflow: visible !important; max-height: none !important;}")
+           # Keep ONE scrollbar in the chat. The chatbot's outer .block (#xray-chat) is pinned to a
+           # fixed height with overflow-y:auto; while streaming, Gradio's "processing" progress bar
+           # briefly makes that outer block overflow too, so a SECOND scrollbar appears on top of the
+           # message list's own (.bubble-wrap) and vanishes when the answer lands. Hiding the outer
+           # block's overflow leaves .bubble-wrap as the single scroller (verified on Gradio 6.32).
+           " #xray-chat {overflow: hidden !important;}")
     with gr.Blocks(title="Chest X-ray Analyzer", css=css) as demo:
         gr.Markdown(
             "# Chest X-ray Analyzer\n"
