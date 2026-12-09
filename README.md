@@ -20,6 +20,9 @@ Inspired by the *concept* of [Lunit INSIGHT CXR](https://www.lunit.io/en/ai-radi
 **▶ Live demo:** https://huggingface.co/spaces/AmitojSK/chest-xray-assistant — hosted on
 Hugging Face Spaces (free ZeroGPU).
 
+**🎬 Video walkthrough:** https://youtu.be/vgQw80wKdtY — a short tour of the app (upload →
+analysis + Grad-CAM → drafted report → chat → PDF export).
+
 ---
 
 ## What it does
