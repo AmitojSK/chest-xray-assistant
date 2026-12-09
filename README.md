@@ -17,12 +17,12 @@ served as a Gradio + FastAPI app.**
 Inspired by the *concept* of [Lunit INSIGHT CXR](https://www.lunit.io/en/ai-radiology-software/insight-cxr)
 (per-finding scores + localization), and extended with a grounded report + chat layer.
 
-**▶ Live demo:** https://huggingface.co/spaces/AmitojSK/chest-xray-assistant — hosted on
-Hugging Face Spaces (free ZeroGPU).
-
-**🎬 Video walkthrough** — a short tour (upload → analysis + Grad-CAM → drafted report → chat → PDF export):
+**🎬 Watch the walkthrough** (upload → analysis + Grad-CAM → drafted report → chat → PDF export):
 
 <a href="https://youtu.be/vgQw80wKdtY"><img src="docs/demo-thumbnail.png" alt="Watch the demo on YouTube" width="640"></a>
+
+**▶ Live demo:** https://huggingface.co/spaces/AmitojSK/chest-xray-assistant — hosted on
+Hugging Face Spaces (free ZeroGPU).
 
 ---
 
